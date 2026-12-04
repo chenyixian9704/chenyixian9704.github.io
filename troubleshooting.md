@@ -111,3 +111,37 @@
   tar czf /root/dify-backup-$(date +%F).tar.gz -C /root/dify/docker volumes
 - 恢复 = 解包回原位置 + docker compose restart
 - 建议节奏：每次大改前备份一次
+## 10. 机器人对话永远"..."：一条 ping 流背后的队列断粮
+- 现象：公网机器人发消息永远停在"正在响应"，无任何报错；编排器
+  预览同样卡；Dify 日志面板空。此前一切正常，知识库嵌入作业收尾
+  后突然发病
+- 原因：Dify 对 chatflow 的执行是异步队列架构——api 收到对话后
+  把任务丢进 redis 队列，worker（celery）取出执行 workflow，跑到
+  LLM 节点才经 plugin_daemon 调模型，结果回流 SSE。嵌入收尾时按
+  "用完即停"惯例停掉了 worker/weaviate——**worker 缺席 = 订单躺在
+  队列里无人取**，SSE 流里只剩 ping 心跳保活
+- 定位（六步取证链）：
+  ① 分层思维：链路 = 浏览器 → nginx → api → workflow → 模型，
+  每段设一个可观测点，别在现象层打转
+  ② F12 控制台：先甄别噪音——`runtime.lastError: message port
+  closed` 是浏览器扩展注入脚本的经典报错，与应用无关；有效证据
+  是 `/console/api/.../llm/last-run` 返回 404 = workflow 从未执行
+  ③ F12 网络：chat-messages 请求 200、43ms、408B，Content-Type
+  为 text/event-stream，响应体只有一条 `event: ping`——SSE 通道
+  建立成功但零事件推送。"ping-only 流"= workflow 没跑的直接证据
+  ④ 容器清单对账：docker ps -a 一眼看到 worker/weaviate/
+  api_websocket 全部 Exited，缺员现形
+  ⑤ 机制图定罪：画下队列架构，缺哪环卡哪环，不再猜
+  ⑥ 两头对齐：服务器 docker logs -f 跟踪 api + 网页发消息，
+  看请求死在哪一段
+- 解决：docker start docker-worker-1，等 90 秒（celery 注册队列），
+  流式回答恢复。卡死期间积压的每条消息都在队列里，worker 会逐条
+  补做（消化期响应 2~3 分钟属正常，消化完恢复秒回）
+- 教训：① 对话必需件 = api + worker + plugin_daemon 三件——
+  "用完即停"的容器可能正是别的功能正在依赖的，停之前先对依赖
+  ② 错峰启动：2G 机器一次只起一个重容器，间隔 1 分钟，三连发
+  会把 SSH 都挤死（内存饥饿连 shell 都无法分配）
+  ③ docker logs -f 会粘住终端，运行期间敲的命令全部进缓冲、
+  并不执行——Ctrl+C 是逃生门，粘贴多行命令前先确认提示符还在
+  ④ 前端的"..."只说明"流还开着"，不说明"有人在干活"——ping
+  是心跳，不是产出
