@@ -19,7 +19,7 @@
 ### 2026-09-16 · 第一次连上服务器
 
 ```bash
-ssh root@8.159.129.135
+ssh root@8.159.***.***
 ```
 
 - 第一次连：问 `Are you sure...(yes/no)` → 输 `yes`；问 `password` → 盲打（屏幕不显示是正常的）
@@ -54,7 +54,7 @@ ssh root@8.159.129.135
 ### 最终解法（两步）
 1. **永久减重**：docker update --restart=no 给 9 个非必需容器（sandbox×2、ssrf_proxy×2、agent_backend、plugin_daemon、 worker_beat、worker、weaviate）设置"重启不复活"，再 docker stop 它们——只保留 db/redis/api/web/nginx 核心五件套
 2. **给迁移一条畅通的路**：docker restart docker-api-1，在宽裕 内存里重跑迁移，日志出现 "Database migration successful!" +"Listening at: http://0.0.0.0:5001"，浏览器打开
-   http://8.159.129.135 → Dify 管理界面出现 ✅
+   http://8.159.***.*** → Dify 管理界面出现 ✅（公网 IP 打码，同服务器档案）
 
 ### 途中还修掉的问题
 - 镜像拉取僵死：公共加速站不可靠 → 换阿里云专属加速器（控制台-容器镜像服务-镜像加速器，走内网）
